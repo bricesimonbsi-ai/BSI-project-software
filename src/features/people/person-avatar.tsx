@@ -4,8 +4,8 @@ import { generateAvatarDataUri } from "@/features/people/avatar-generator";
 import type { PersonAvatarConfig } from "@/types/database";
 
 /** Palette cyclique, une couleur par personne selon sa position (pas de choix manuel à faire) —
- * exportée pour que d'autres vues (ex. l'agenda) dérivent une couleur stable par personne à
- * partir du même index de position que celui utilisé ici pour l'avatar. */
+ * exportée pour que d'autres vues dérivent une couleur stable par personne à partir du même index
+ * de position que celui utilisé ici pour l'avatar. */
 export const AVATAR_COLOR_CLASSES = [
   "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300",
   "bg-sky-500/20 text-sky-700 dark:text-sky-300",
@@ -16,7 +16,7 @@ export const AVATAR_COLOR_CLASSES = [
 ];
 
 /** Même palette que AVATAR_COLOR_CLASSES (teintes alignées par index), en couleur pleine — pour
- * une simple pastille (ex. puce d'événement d'agenda) plutôt qu'un badge avatar. */
+ * une simple pastille plutôt qu'un badge avatar. */
 export const AVATAR_DOT_CLASSES = [
   "bg-emerald-500",
   "bg-sky-500",

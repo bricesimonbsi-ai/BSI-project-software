@@ -33,7 +33,7 @@ export function PeopleAdminPage() {
         <h1 className="text-2xl font-bold">Personnes et avatars</h1>
         <p className="text-sm text-muted-foreground">
           Une liste de personnes réutilisable sur tous tes projets (ex. les voyageurs d'un voyage). La couleur associée à
-          chaque personne (avatar, agenda...) peut être choisie manuellement ci-dessous, sinon elle est attribuée
+          chaque personne (avatar...) peut être choisie manuellement ci-dessous, sinon elle est attribuée
           automatiquement.
         </p>
       </div>

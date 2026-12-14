@@ -19,8 +19,7 @@ type AccessEntry = { id: string; label: string; icon: string | null; permission:
  * Vue centralisée de tous les accès accordés à tes projets — jusqu'ici il fallait ouvrir chaque
  * projet séparément pour voir/gérer ses collaborateurs. Regroupe par email : une même personne
  * peut avoir accès à plusieurs projets, tout apparaît en un seul endroit avec retrait et
- * changement de permission directs, sans naviguer projet par projet. L'agenda a son propre partage
- * dédié (bouton "Partager" sur la page Agenda) — pas mélangé ici.
+ * changement de permission directs, sans naviguer projet par projet.
  */
 export function CollaboratorsAdminPage() {
   const { data: myProjects } = useMyOwnedProjects();

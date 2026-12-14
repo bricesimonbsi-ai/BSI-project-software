@@ -7,7 +7,6 @@ import { useProjects, type ProjectWithCategory } from "@/features/projects/use-p
 import { useThemeStore } from "@/features/theme/theme-store";
 import { FeaturedProjectPanel } from "@/features/portfolio/featured-project-panel";
 import { CategoryOrbitalLayout, orbitalNodeColor } from "@/features/portfolio/category-orbital-layout";
-import { AgendaPreview } from "@/features/portfolio/agenda-preview";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn, formatDate } from "@/lib/utils";
@@ -157,13 +156,11 @@ export function PortfolioHome() {
           <CategoryOrbitalLayout stats={categoryStats} accentStyle={orbitalAccent} greetingName={profile?.display_name} />
           {featuredSection}
           {upcomingSection}
-          <AgendaPreview />
         </div>
       ) : (
         <>
           {featuredSection}
           {upcomingSection}
-          <AgendaPreview />
           <div>
             <h2 className="mb-3 text-lg font-semibold">Catégories de projets</h2>
             {categoryLayout === "list" && <CategoryListLayout stats={categoryStats} />}
