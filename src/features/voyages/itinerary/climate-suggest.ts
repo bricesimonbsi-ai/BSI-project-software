@@ -35,7 +35,10 @@ export async function estimateClimateByMonth(lat: number, lon: number): Promise<
     timezone: "UTC",
   });
   const res = await fetch(`https://archive-api.open-meteo.com/v1/archive?${params.toString()}`);
-  if (!res.ok) throw new Error("Service climatique indisponible");
+  if (!res.ok) {
+    const reason = res.status === 429 ? "trop de requêtes, réessaie dans une minute" : `code ${res.status}`;
+    throw new Error(`Service climatique indisponible (${reason})`);
+  }
   const data = (await res.json()) as OpenMeteoArchiveResponse;
   const daily = data.daily;
   if (!daily) throw new Error("Aucune donnée climatique pour ces coordonnées");

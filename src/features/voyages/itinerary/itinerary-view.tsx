@@ -237,6 +237,10 @@ export function ItineraryView({
             }
           })
         );
+        // Petite pause entre les lots : sur un itinéraire avec beaucoup de villes (import CSV),
+        // des lots de 5 requêtes tirés sans attendre peuvent déclencher le rate-limit de l'API
+        // gratuite d'Open-Meteo (429), faisant échouer les lots suivants en cascade.
+        if (i + BATCH < targets.length) await new Promise((resolve) => setTimeout(resolve, 400));
       }
     } finally {
       setSuggestingAllClimate(false);
