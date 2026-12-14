@@ -798,6 +798,7 @@ function CityRow({
         )}
         <span className="inline-flex items-center gap-1.5">
           {se.city}
+          <NightsStepper nights={se.duration_days ?? 0} onChange={handleNightsChange} />
           <SousEtapeDialog
             etapeId={etapeId}
             etape={row.etape}
@@ -917,6 +918,21 @@ function CountryCardMobile({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: group.etape.id });
   const style = { transform: CSS.Transform.toString(transform), transition };
 
+  // Une seule photo pour tout le pays (mode dates), plutôt qu'une par ville : priorité au Journal
+  // de voyage de la première ville, sinon une source externe (cf. useCityPhoto), dégradé en dernier
+  // recours. Évite l'effet "mur de photos" d'une carte par ville qui nuisait à la lisibilité.
+  const firstRow = group.rows[0] as FlatRow | undefined;
+  const showCountryPhoto = tab === "dates" && !!firstRow;
+  const journalPhoto = firstRow ? photoBySousEtape.get(firstRow.sousEtape.id) : undefined;
+  const { data: fallbackPhoto } = useCityPhoto(
+    showCountryPhoto && !journalPhoto ? firstRow!.sousEtape.city : null,
+    group.etape.country_region
+  );
+  const rawCountryPhotoUrl = journalPhoto ?? fallbackPhoto ?? undefined;
+  const [countryPhotoFailed, setCountryPhotoFailed] = useState(false);
+  useEffect(() => setCountryPhotoFailed(false), [rawCountryPhotoUrl]);
+  const countryPhotoUrl = countryPhotoFailed ? undefined : rawCountryPhotoUrl;
+
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
@@ -964,7 +980,35 @@ function CountryCardMobile({
     (tab === "dates" && group.totalNights > 0);
 
   return (
-    <div ref={setNodeRef} style={style} className={cn("overflow-hidden rounded-lg border border-border", isDragging && "opacity-50")}>
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={cn(
+        "overflow-hidden rounded-lg border border-border",
+        COUNTRY_COLOR_CLASSES[colorIndex % COUNTRY_COLOR_CLASSES.length],
+        isDragging && "opacity-50"
+      )}
+    >
+      {showCountryPhoto && (
+        <div
+          className="relative h-24 w-full flex-shrink-0"
+          style={{ background: countryPhotoUrl ? undefined : "linear-gradient(135deg, hsl(199 55% 30%), hsl(250 45% 22%))" }}
+        >
+          {countryPhotoUrl && (
+            <img
+              src={countryPhotoUrl}
+              alt=""
+              onError={() => setCountryPhotoFailed(true)}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
+          <span className="absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+            <CountryFlag name={group.etape.country_region} className="flex-shrink-0 shadow-sm" />
+            {group.etape.country_region}
+          </span>
+        </div>
+      )}
       <div className="flex items-center gap-2 border-b border-border bg-muted/30 px-3 py-2.5">
         <button {...attributes} {...listeners} className="touch-none cursor-grab text-muted-foreground" title="Glisser pour réordonner le pays">
           <GripVertical className="h-4 w-4" />
@@ -1030,32 +1074,10 @@ function CountryCardMobile({
         </button>
       )}
 
-      {!collapsed && group.rows.length > 0 && tab === "dates" && (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <SortableContext items={group.rows.map((r) => r.sousEtape.id)} strategy={verticalListSortingStrategy}>
-            <div className="space-y-3 p-3">
-              {group.rows.map((row) => (
-                <CityTimelineCard
-                  key={row.sousEtape.id}
-                  row={row}
-                  colorIndex={colorIndex}
-                  journalPhotoUrl={photoBySousEtape.get(row.sousEtape.id)}
-                  referenceCurrency={referenceCurrency}
-                  projectId={projectId}
-                  etapeId={group.etape.id}
-                  allFlat={allFlat}
-                  onInsertAfter={() => setCreatingCityAt(row.sousEtape.order_index + 1)}
-                  travelStyle={travelStyle}
-                  travelerCount={travelerCount}
-                  lodgingCount={lodgingCount}
-                />
-              ))}
-            </div>
-          </SortableContext>
-        </DndContext>
-      )}
-
-      {!collapsed && group.rows.length > 0 && tab === "climat" && (
+      {/* Même liste compacte pour les deux onglets (dates et climat) — un déplacement de ville
+          change juste la ligne secondaire affichée (dates / bandeau climat), pas la structure de
+          la carte. La photo, elle, ne se répète plus par ville : une seule en haut du pays. */}
+      {!collapsed && group.rows.length > 0 && (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={group.rows.map((r) => r.sousEtape.id)} strategy={verticalListSortingStrategy}>
             <div className="divide-y divide-border">
@@ -1115,201 +1137,28 @@ function CountryCardMobile({
   );
 }
 
-/**
- * Carte "timeline" d'une ville (onglet Mode dates, tous écrans) — photo (priorité au Journal de
- * voyage, sinon une source externe via useCityPhoto, dégradé en dernier recours, cf. StepCard dans
- * map-view.tsx qui partage ce même principe), avec un indicateur pays double : le drapeau + nom du
- * pays en médaillon sur la photo (lisible même en défilement rapide, sans avoir à lire le bandeau
- * d'en-tête du pays plus haut) ET une teinte/bordure de couleur reprise de COUNTRY_COLOR_CLASSES
- * (même palette cyclique que le tableau desktop), pour repérer un changement de pays d'un coup
- * d'œil même sans lire le texte. Remplace l'ancienne vue dense CityCardMobile pour cet onglet.
- */
-function CityTimelineCard({
-  row,
-  colorIndex,
-  journalPhotoUrl: journalPhoto,
-  referenceCurrency,
-  projectId,
-  etapeId,
-  allFlat,
-  onInsertAfter,
-  travelStyle,
-  travelerCount,
-  lodgingCount,
-}: {
-  row: FlatRow;
-  colorIndex: number;
-  journalPhotoUrl: string | undefined;
-  referenceCurrency: string;
-  projectId: string;
-  etapeId: string;
-  allFlat: FlatRow[];
-  onInsertAfter: () => void;
-  travelStyle: TravelStyle;
-  travelerCount: number;
-  lodgingCount: number;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.sousEtape.id });
-  const updateSousEtape = useUpdateSousEtape(etapeId);
-  const deleteSousEtape = useDeleteSousEtape(etapeId);
-  const se = row.sousEtape;
-  const style = { transform: CSS.Transform.toString(transform), transition };
 
-  const previousRow = allFlat.find((r) => r.globalIndex === row.globalIndex - 1);
-  const previousPoint =
-    previousRow?.sousEtape.latitude != null && previousRow?.sousEtape.longitude != null
-      ? { lat: previousRow.sousEtape.latitude, lng: previousRow.sousEtape.longitude }
-      : null;
-  const nextRow = allFlat.find((r) => r.globalIndex === row.globalIndex + 1);
-  const nextPoint =
-    nextRow?.sousEtape.latitude != null && nextRow?.sousEtape.longitude != null
-      ? { lat: nextRow.sousEtape.latitude, lng: nextRow.sousEtape.longitude }
-      : null;
-
-  const { data: fallbackPhoto } = useCityPhoto(journalPhoto ? null : se.city, row.etape.country_region);
-  const rawPhotoUrl = journalPhoto ?? fallbackPhoto ?? undefined;
-  const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => setImgFailed(false), [rawPhotoUrl]);
-  const photoUrl = imgFailed ? undefined : rawPhotoUrl;
-
-  async function handleNightsChange(delta: number) {
-    const newDuration = Math.max(0, (se.duration_days ?? 0) + delta);
-    const updates = cascadeDatesFrom(allFlat, se.id, { duration_days: newDuration });
-    for (const u of updates) {
-      await updateSousEtape.mutateAsync({ id: u.id, start_date: u.start_date, end_date: u.end_date, duration_days: u.duration_days });
-    }
-  }
-
-  async function handleFirstStartDateChange(value: string) {
-    const updates = cascadeDatesFrom(allFlat, se.id, { start_date: value });
-    for (const u of updates) {
-      await updateSousEtape.mutateAsync({ id: u.id, start_date: u.start_date, end_date: u.end_date, duration_days: u.duration_days });
-    }
-  }
-
-  function handleDeleteCity() {
-    if (!window.confirm(`Supprimer la ville "${se.city}" ? Cette action est irréversible.`)) return;
-    deleteSousEtape.mutate(se.id);
-  }
-
-  // Connecteur vers l'étape suivante : les champs "incoming*" du FlatRow SUIVANT décrivent le
-  // trajet qui y mène depuis CETTE ville (même convention que map-view.tsx/ConnectorCell).
-  const nextIncomingEmoji = nextRow ? transportEmoji(nextRow.incomingMode) : null;
-  const co2 = nextRow ? estimateCo2Kg(nextRow.incomingDistanceKm, nextRow.incomingMode) : 0;
-
+/** Stepper +/- nuits partagé entre la liste mobile et le tableau desktop, affiché juste à côté du
+ * nom de la ville (plutôt que caché dans une ligne secondaire propre à l'onglet "Mode dates"). */
+function NightsStepper({ nights, onChange }: { nights: number; onChange: (delta: number) => void }) {
   return (
-    <div ref={setNodeRef} style={style} className={isDragging ? "opacity-50" : undefined}>
-      <div className="flex gap-2">
-        <div className="flex w-6 flex-shrink-0 flex-col items-center gap-1.5 pt-2">
-          <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-foreground">
-            {row.globalIndex}
-          </span>
-          <button {...attributes} {...listeners} className="touch-none cursor-grab text-muted-foreground" title="Glisser pour réordonner">
-            <GripVertical className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className={cn("flex-1 overflow-hidden rounded-xl border", COUNTRY_COLOR_CLASSES[colorIndex % COUNTRY_COLOR_CLASSES.length])}>
-          <div
-            className="relative h-28 w-full"
-            style={{ background: photoUrl ? undefined : "linear-gradient(135deg, hsl(199 55% 30%), hsl(250 45% 22%))" }}
-          >
-            {photoUrl && (
-              <img src={photoUrl} alt="" onError={() => setImgFailed(true)} className="absolute inset-0 h-full w-full object-cover" />
-            )}
-            <span className="absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2 py-1 text-xs font-semibold text-white backdrop-blur-sm">
-              <CountryFlag name={row.etape.country_region} className="flex-shrink-0 shadow-sm" />
-              {row.etape.country_region}
-            </span>
-          </div>
-
-          <div className="space-y-2 bg-card p-3">
-            <div className="flex items-center gap-1.5">
-              <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{se.city}</h3>
-              <SousEtapeDialog
-                etapeId={etapeId}
-                etape={row.etape}
-                nextOrder={0}
-                existing={se}
-                previousPoint={previousPoint}
-                previousRowId={previousRow?.sousEtape.id}
-                nextPoint={nextPoint}
-                isFirstOverall={row.globalIndex === 1}
-                projectId={projectId}
-                referenceCurrency={referenceCurrency}
-                travelStyle={travelStyle}
-                travelerCount={travelerCount}
-                lodgingCount={lodgingCount}
-                trigger={<Pencil className="h-3.5 w-3.5 flex-shrink-0 cursor-pointer text-muted-foreground" />}
-              />
-              <button type="button" onClick={handleDeleteCity} title="Supprimer cette ville" className="flex-shrink-0 text-muted-foreground hover:text-destructive">
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <CalendarDays className="h-3 w-3 flex-shrink-0" />
-                {row.globalIndex === 1 ? (
-                  <input
-                    type="date"
-                    defaultValue={se.start_date ?? ""}
-                    onBlur={(e) => e.target.value && handleFirstStartDateChange(e.target.value)}
-                    className="rounded border border-border bg-background px-1 py-0.5 text-xs text-foreground"
-                  />
-                ) : (
-                  <span title="Calculée automatiquement (= fin de la ville précédente)">{formatDate(se.start_date)}</span>
-                )}
-                → {formatDate(se.end_date)}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5">
-                <button
-                  onClick={() => handleNightsChange(-1)}
-                  className="flex h-4 w-4 items-center justify-center rounded-full border border-border bg-card text-xs font-bold text-foreground"
-                >
-                  −
-                </button>
-                <span className="min-w-[3rem] text-center text-xs font-semibold text-foreground">{se.duration_days ?? 0} nuits</span>
-                <button
-                  onClick={() => handleNightsChange(1)}
-                  className="flex h-4 w-4 items-center justify-center rounded-full border border-border bg-card text-xs font-bold text-foreground"
-                >
-                  +
-                </button>
-              </span>
-            </div>
-
-            {se.lodging && (
-              <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                <BedDouble className="h-3 w-3 flex-shrink-0" /> {se.lodging}
-              </p>
-            )}
-            {se.activities && (
-              <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                <Sparkles className="h-3 w-3 flex-shrink-0" /> {se.activities}
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {nextRow && (
-        <div className="flex items-center gap-2 py-1.5 pl-8">
-          <div className="h-5 w-px bg-border" />
-          {(nextIncomingEmoji || nextRow.incomingDistanceKm != null) && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[0.65rem] text-muted-foreground">
-              {nextIncomingEmoji && <span className="leading-none">{nextIncomingEmoji}</span>}
-              {nextRow.incomingDistanceKm != null && `${Math.round(nextRow.incomingDistanceKm).toLocaleString("fr-FR")} km`}
-              {co2 > 0 && <span className="text-emerald-600 dark:text-emerald-400">{co2} kg CO₂</span>}
-            </span>
-          )}
-        </div>
-      )}
-
-      <button type="button" onClick={onInsertAfter} className="ml-8 mt-1 text-[0.65rem] text-muted-foreground hover:text-foreground hover:underline">
-        + Ajouter une ville ici
+    <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5">
+      <button
+        type="button"
+        onClick={() => onChange(-1)}
+        className="flex h-4 w-4 items-center justify-center rounded-full border border-border bg-card text-xs font-bold text-foreground"
+      >
+        −
       </button>
-    </div>
+      <span className="min-w-[3rem] text-center text-xs font-semibold text-foreground">{nights} nuit{nights > 1 ? "s" : ""}</span>
+      <button
+        type="button"
+        onClick={() => onChange(1)}
+        className="flex h-4 w-4 items-center justify-center rounded-full border border-border bg-card text-xs font-bold text-foreground"
+      >
+        +
+      </button>
+    </span>
   );
 }
 
@@ -1375,13 +1224,16 @@ function CityCardMobile({
     deleteSousEtape.mutate(se.id);
   }
 
+  const co2 = hasIncoming ? estimateCo2Kg(row.incomingDistanceKm, row.incomingMode) : 0;
+
   return (
-    <div ref={setNodeRef} style={style} className={cn("space-y-2 p-3", isDragging && "opacity-50")}>
+    <div ref={setNodeRef} style={style} className={cn("space-y-1.5 p-3", isDragging && "opacity-50")}>
       {hasIncoming && (
         <p className="flex items-center gap-1 text-[0.7rem] text-muted-foreground">
           <ArrowDownRight className="h-3 w-3 text-muted-foreground/70" />
           {incomingEmoji && <span className="text-sm leading-none">{incomingEmoji}</span>}
-          {row.incomingDistanceKm ? `${Math.round(row.incomingDistanceKm).toLocaleString("fr-FR")} km depuis l'étape précédente` : "depuis l'étape précédente"}
+          {row.incomingDistanceKm ? `${Math.round(row.incomingDistanceKm).toLocaleString("fr-FR")} km` : "depuis l'étape précédente"}
+          {co2 > 0 && <span className="text-emerald-600 dark:text-emerald-400">· {co2} kg CO₂</span>}
         </p>
       )}
       <div className="flex items-center gap-2">
@@ -1390,6 +1242,7 @@ function CityCardMobile({
         </button>
         <span className="flex-shrink-0 text-xs font-medium text-muted-foreground">{row.globalIndex}</span>
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{se.city}</span>
+        <NightsStepper nights={se.duration_days ?? 0} onChange={handleNightsChange} />
         <SousEtapeDialog
           etapeId={etapeId}
           etape={row.etape}
@@ -1412,7 +1265,8 @@ function CityCardMobile({
       </div>
 
       {tab === "dates" && (
-        <div className="flex flex-wrap items-center gap-3 pl-6 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs text-muted-foreground">
+          <CalendarDays className="h-3 w-3 flex-shrink-0" />
           {row.globalIndex === 1 ? (
             <label className="flex items-center gap-1.5">
               Début :
@@ -1424,24 +1278,24 @@ function CityCardMobile({
               />
             </label>
           ) : (
-            <span title="Calculée automatiquement (= fin de la ville précédente)">Du {formatDate(se.start_date)}</span>
+            <span title="Calculée automatiquement (= fin de la ville précédente)">{formatDate(se.start_date)}</span>
           )}
-          <span>Au {formatDate(se.end_date)}</span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5">
-            <button
-              onClick={() => handleNightsChange(-1)}
-              className="flex h-4 w-4 items-center justify-center rounded-full border border-border bg-card text-xs font-bold text-foreground"
-            >
-              −
-            </button>
-            <span className="min-w-[3rem] text-center text-xs font-semibold text-foreground">{se.duration_days ?? 0} nuits</span>
-            <button
-              onClick={() => handleNightsChange(1)}
-              className="flex h-4 w-4 items-center justify-center rounded-full border border-border bg-card text-xs font-bold text-foreground"
-            >
-              +
-            </button>
-          </span>
+          → {formatDate(se.end_date)}
+        </div>
+      )}
+
+      {tab === "dates" && (se.lodging || se.activities) && (
+        <div className="space-y-0.5 pl-6">
+          {se.lodging && (
+            <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+              <BedDouble className="h-3 w-3 flex-shrink-0" /> {se.lodging}
+            </p>
+          )}
+          {se.activities && (
+            <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+              <Sparkles className="h-3 w-3 flex-shrink-0" /> {se.activities}
+            </p>
+          )}
         </div>
       )}
 
