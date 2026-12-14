@@ -18,11 +18,20 @@ function historicalRange(): { start: string; end: string } {
   return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Estime un climat mensuel (favorable/moyen/déconseillé) à partir de l'historique météo
  * réel (Open-Meteo, gratuit, sans clé) sur les coordonnées GPS données. Simple heuristique
  * température moyenne + précipitations moyennes par mois, pas une prévision — un point de
  * départ que l'utilisateur peut ensuite ajuster manuellement.
+ *
+ * Réessaie automatiquement (avec un délai croissant) sur une réponse 429 "trop de requêtes" :
+ * l'API gratuite d'Open-Meteo peut temporairement limiter le débit sur une suggestion en masse
+ * (beaucoup de villes d'un coup), et ce délai suffit en général à repasser derrière la limite
+ * sans que l'utilisateur ait à relancer lui-même l'opération.
  */
 export async function estimateClimateByMonth(lat: number, lon: number): Promise<ClimateRating[]> {
   const { start, end } = historicalRange();
@@ -34,9 +43,17 @@ export async function estimateClimateByMonth(lat: number, lon: number): Promise<
     daily: "temperature_2m_mean,precipitation_sum",
     timezone: "UTC",
   });
-  const res = await fetch(`https://archive-api.open-meteo.com/v1/archive?${params.toString()}`);
-  if (!res.ok) {
-    const reason = res.status === 429 ? "trop de requêtes, réessaie dans une minute" : `code ${res.status}`;
+  const url = `https://archive-api.open-meteo.com/v1/archive?${params.toString()}`;
+
+  const MAX_ATTEMPTS = 4;
+  let res: Response | null = null;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    res = await fetch(url);
+    if (res.ok || res.status !== 429) break;
+    await sleep(1500 * (attempt + 1));
+  }
+  if (!res || !res.ok) {
+    const reason = res?.status === 429 ? "trop de requêtes, réessaie dans quelques minutes" : `code ${res?.status ?? "réseau"}`;
     throw new Error(`Service climatique indisponible (${reason})`);
   }
   const data = (await res.json()) as OpenMeteoArchiveResponse;

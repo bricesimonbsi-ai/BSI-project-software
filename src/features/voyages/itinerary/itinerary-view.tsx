@@ -213,8 +213,10 @@ export function ItineraryView({
    * gratuit, sans clé — même source que le bouton par ville dans SousEtapeDialog) : un import CSV
    * ne porte pas de données climatiques, donc chaque ville importée retombe sur le repli "favorable
    * toute l'année" (tableau climatique uniforme, peu utile) tant qu'elle n'a pas été ouverte
-   * manuellement une à une. Par lots de 5 en parallèle pour rester raisonnable sur une API gratuite
-   * sans clé, sans bloquer tout le lot si une ville échoue (coordonnées manquantes, etc.).
+   * manuellement une à une. Par lots de 2 en parallèle (volontairement petit, cf. plus bas) pour
+   * rester raisonnable sur une API gratuite sans clé, sans bloquer tout le lot si une ville échoue
+   * (coordonnées manquantes, etc.) — chaque appel réessaie déjà lui-même sur un 429, voir
+   * estimateClimateByMonth.
    */
   async function handleSuggestAllClimate() {
     const targets = flat.filter((r) => r.sousEtape.latitude != null && r.sousEtape.longitude != null);
@@ -222,7 +224,7 @@ export function ItineraryView({
     setSuggestingAllClimate(true);
     let success = 0;
     let failed = 0;
-    const BATCH = 5;
+    const BATCH = 2;
     try {
       for (let i = 0; i < targets.length; i += BATCH) {
         const batch = targets.slice(i, i + BATCH);
@@ -237,10 +239,11 @@ export function ItineraryView({
             }
           })
         );
-        // Petite pause entre les lots : sur un itinéraire avec beaucoup de villes (import CSV),
-        // des lots de 5 requêtes tirés sans attendre peuvent déclencher le rate-limit de l'API
-        // gratuite d'Open-Meteo (429), faisant échouer les lots suivants en cascade.
-        if (i + BATCH < targets.length) await new Promise((resolve) => setTimeout(resolve, 400));
+        // Pause entre les lots : sur un itinéraire avec beaucoup de villes (import CSV), des lots
+        // tirés sans attendre peuvent déclencher le rate-limit de l'API gratuite d'Open-Meteo (429),
+        // faisant échouer les lots suivants en cascade — lots volontairement petits + pause plus
+        // large qu'au départ, pour rester large sous la limite même si elle est plus stricte que prévu.
+        if (i + BATCH < targets.length) await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     } finally {
       setSuggestingAllClimate(false);
