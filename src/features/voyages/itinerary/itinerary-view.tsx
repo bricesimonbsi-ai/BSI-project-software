@@ -109,6 +109,7 @@ export function ItineraryView({
   const [tab, setTab] = useState<Tab>("dates");
   const [creatingCountryAt, setCreatingCountryAt] = useState<number | null>(null);
   const [suggestingAllClimate, setSuggestingAllClimate] = useState(false);
+  const [climateProgress, setClimateProgress] = useState<{ done: number; total: number } | null>(null);
   const { data: etapes } = useEtapes(voyageId);
   const { data: allSousEtapes } = useVoyageSousEtapes(voyageId);
   const reorderEtapes = useReorderEtapes(voyageId);
@@ -213,40 +214,35 @@ export function ItineraryView({
    * gratuit, sans clé — même source que le bouton par ville dans SousEtapeDialog) : un import CSV
    * ne porte pas de données climatiques, donc chaque ville importée retombe sur le repli "favorable
    * toute l'année" (tableau climatique uniforme, peu utile) tant qu'elle n'a pas été ouverte
-   * manuellement une à une. Par lots de 2 en parallèle (volontairement petit, cf. plus bas) pour
-   * rester raisonnable sur une API gratuite sans clé, sans bloquer tout le lot si une ville échoue
-   * (coordonnées manquantes, etc.) — chaque appel réessaie déjà lui-même sur un 429, voir
-   * estimateClimateByMonth.
+   * manuellement une à une. Une ville à la fois (pas de parallélisme du tout) avec une vraie pause
+   * entre chacune : des lots, même petits et espacés, ont encore déclenché le rate-limit de l'API
+   * archive d'Open-Meteo sur un itinéraire de plusieurs dizaines de villes (elle semble plus
+   * stricte que l'API météo "courante") — chaque appel réessaie déjà lui-même sur un 429 (voir
+   * estimateClimateByMonth), ce séquencement est la dernière marge de sécurité en plus de ça.
    */
   async function handleSuggestAllClimate() {
     const targets = flat.filter((r) => r.sousEtape.latitude != null && r.sousEtape.longitude != null);
     if (targets.length === 0) return;
     setSuggestingAllClimate(true);
+    setClimateProgress({ done: 0, total: targets.length });
     let success = 0;
     let failed = 0;
-    const BATCH = 2;
     try {
-      for (let i = 0; i < targets.length; i += BATCH) {
-        const batch = targets.slice(i, i + BATCH);
-        await Promise.all(
-          batch.map(async (row) => {
-            try {
-              const ratings = await estimateClimateByMonth(row.sousEtape.latitude as number, row.sousEtape.longitude as number);
-              await updateAnySousEtape.mutateAsync({ id: row.sousEtape.id, climate_by_month: ratings });
-              success++;
-            } catch {
-              failed++;
-            }
-          })
-        );
-        // Pause entre les lots : sur un itinéraire avec beaucoup de villes (import CSV), des lots
-        // tirés sans attendre peuvent déclencher le rate-limit de l'API gratuite d'Open-Meteo (429),
-        // faisant échouer les lots suivants en cascade — lots volontairement petits + pause plus
-        // large qu'au départ, pour rester large sous la limite même si elle est plus stricte que prévu.
-        if (i + BATCH < targets.length) await new Promise((resolve) => setTimeout(resolve, 1000));
+      for (let i = 0; i < targets.length; i++) {
+        const row = targets[i];
+        try {
+          const ratings = await estimateClimateByMonth(row.sousEtape.latitude as number, row.sousEtape.longitude as number);
+          await updateAnySousEtape.mutateAsync({ id: row.sousEtape.id, climate_by_month: ratings });
+          success++;
+        } catch {
+          failed++;
+        }
+        setClimateProgress({ done: i + 1, total: targets.length });
+        if (i + 1 < targets.length) await new Promise((resolve) => setTimeout(resolve, 900));
       }
     } finally {
       setSuggestingAllClimate(false);
+      setClimateProgress(null);
       toast({
         title: "Climat suggéré",
         description: `${success} ville${success > 1 ? "s" : ""} mise${success > 1 ? "s" : ""} à jour${failed > 0 ? `, ${failed} échec${failed > 1 ? "s" : ""}` : ""}.`,
@@ -273,7 +269,7 @@ export function ItineraryView({
           {tab === "climat" && flat.length > 0 && (
             <Button size="sm" variant="outline" onClick={handleSuggestAllClimate} disabled={suggestingAllClimate}>
               {suggestingAllClimate ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CloudSun className="mr-1.5 h-4 w-4" />}
-              Suggérer le climat (toutes les villes)
+              {climateProgress ? `Suggestion en cours… ${climateProgress.done}/${climateProgress.total}` : "Suggérer le climat (toutes les villes)"}
             </Button>
           )}
           {(tab === "climat" || tab === "dates") && (
